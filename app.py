@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -21,6 +22,14 @@ MAX_FILE_SIZE_MB = 5
 MAX_TRANSACTIONS = 5000
 MAX_QUESTION_LENGTH = 500
 
+BASE_DIR = Path(__file__).resolve().parent
+
+SAMPLE_CSV_PATH = (
+    BASE_DIR
+    / "sample_data"
+    / "transactions.csv"
+)
+
 REQUIRED_COLUMNS = {
     "date",
     "merchant",
@@ -29,6 +38,10 @@ REQUIRED_COLUMNS = {
 }
 
 
+# ---------------------------------------------------------
+# Streamlit page configuration
+# ---------------------------------------------------------
+
 st.set_page_config(
     page_title="CardCheck AI",
     page_icon="💳",
@@ -36,13 +49,14 @@ st.set_page_config(
 )
 
 st.title("💳 CardCheck AI")
+
 st.caption(
     "An agentic credit-card statement reviewer powered by "
     "LangChain, Mistral AI, pandas, and Streamlit."
 )
 
 st.warning(
-    "Privacy notice: Upload only sample or anonymized transaction data. "
+    "Privacy notice: Use sample or anonymized transaction data only. "
     "Do not upload card numbers, account numbers, CVVs, passwords, "
     "or other sensitive banking information."
 )
@@ -53,7 +67,7 @@ st.warning(
 # ---------------------------------------------------------
 
 def initialize_session_state() -> None:
-    """Initialize Streamlit session state."""
+    """Initialize Streamlit session-state values."""
 
     if "messages" not in st.session_state:
         st.session_state.messages = []
@@ -71,10 +85,18 @@ def reset_chat() -> None:
 def load_uploaded_csv(
     uploaded_file_bytes: bytes,
 ) -> pd.DataFrame:
-    """Load, validate, and normalize the uploaded CSV."""
+    """Load, validate, and normalize a transaction CSV."""
 
     dataframe = pd.read_csv(
         io.BytesIO(uploaded_file_bytes)
+    )
+
+    # Normalize column names.
+    dataframe.columns = (
+        dataframe.columns
+        .astype(str)
+        .str.strip()
+        .str.lower()
     )
 
     missing_columns = (
@@ -92,16 +114,60 @@ def load_uploaded_csv(
 
     dataframe = dataframe.copy()
 
+    if dataframe.empty:
+        raise ValueError(
+            "The CSV does not contain any transactions."
+        )
+
+    # Check missing values before converting text columns.
+    if dataframe["date"].isna().any():
+        raise ValueError(
+            "The date column contains missing values."
+        )
+
+    if dataframe["amount"].isna().any():
+        raise ValueError(
+            "The amount column contains missing values."
+        )
+
+    if dataframe["merchant"].isna().any():
+        raise ValueError(
+            "The merchant column contains missing values."
+        )
+
+    if dataframe["category"].isna().any():
+        raise ValueError(
+            "The category column contains missing values."
+        )
+
+    # Convert and validate dates.
     dataframe["date"] = pd.to_datetime(
         dataframe["date"],
         errors="raise",
     )
 
+    if dataframe["date"].isna().any():
+        raise ValueError(
+            "The date column contains invalid values."
+        )
+
+    # Convert and validate amounts.
     dataframe["amount"] = pd.to_numeric(
         dataframe["amount"],
         errors="raise",
     )
 
+    if dataframe["amount"].isna().any():
+        raise ValueError(
+            "The amount column contains invalid values."
+        )
+
+    if (dataframe["amount"] < 0).any():
+        raise ValueError(
+            "Transaction amounts cannot be negative."
+        )
+
+    # Normalize merchant names and categories.
     dataframe["merchant"] = (
         dataframe["merchant"]
         .astype(str)
@@ -114,16 +180,6 @@ def load_uploaded_csv(
         .str.strip()
         .str.lower()
     )
-
-    if dataframe["amount"].isna().any():
-        raise ValueError(
-            "The amount column contains missing values."
-        )
-
-    if (dataframe["amount"] < 0).any():
-        raise ValueError(
-            "Transaction amounts cannot be negative."
-        )
 
     if (dataframe["merchant"] == "").any():
         raise ValueError(
@@ -172,53 +228,127 @@ with st.sidebar:
         """
     )
 
+    st.divider()
+
+    st.caption(
+        "CardCheck AI performs calculations using pandas. "
+        "Mistral AI selects tools and explains their results."
+    )
+
 
 # ---------------------------------------------------------
-# File upload
+# Choose transaction source
 # ---------------------------------------------------------
 
-uploaded_file = st.file_uploader(
-    "Upload your credit-card transaction CSV",
-    type=["csv"],
-    help=(
-        "The CSV must contain date, merchant, amount, "
-        "and category columns."
-    ),
+st.subheader("Choose transaction data")
+
+data_source = st.radio(
+    "How would you like to test CardCheck AI?",
+    options=[
+        "Use built-in demo statement",
+        "Upload my own CSV",
+    ],
+    horizontal=True,
 )
 
-if uploaded_file is None:
+transaction_file_bytes: bytes
+source_name: str
+
+
+# ---------------------------------------------------------
+# Built-in demo CSV
+# ---------------------------------------------------------
+
+if data_source == "Use built-in demo statement":
+    if not SAMPLE_CSV_PATH.exists():
+        st.error(
+            "The built-in demo CSV could not be found. "
+            "Make sure `sample_data/transactions.csv` "
+            "exists in your GitHub repository."
+        )
+        st.stop()
+
+    try:
+        transaction_file_bytes = (
+            SAMPLE_CSV_PATH.read_bytes()
+        )
+
+    except OSError as error:
+        st.error(
+            f"Unable to read the demo CSV: {error}"
+        )
+        st.stop()
+
+    source_name = "Built-in demo statement"
+
     st.info(
-        "Upload a transaction CSV file to begin."
+        "Demo mode is active. Sample transactions have been "
+        "loaded automatically, so you can test the agent without "
+        "uploading a file."
     )
 
-    st.markdown(
-        """
-        ### Example CSV
-
-        ```csv
-        date,merchant,amount,category
-        2026-06-05,Swiggy,520,food
-        2026-06-10,Amazon,2499,shopping
-        2026-07-02,Netflix,649,entertainment
-        ```
-        """
+    st.download_button(
+        label="Download demo CSV",
+        data=transaction_file_bytes,
+        file_name="cardcheck_demo_transactions.csv",
+        mime="text/csv",
     )
 
-    st.stop()
+
+# ---------------------------------------------------------
+# User-uploaded CSV
+# ---------------------------------------------------------
+
+else:
+    uploaded_file = st.file_uploader(
+        "Upload your credit-card transaction CSV",
+        type=["csv"],
+        help=(
+            "The CSV must contain date, merchant, amount, "
+            "and category columns."
+        ),
+    )
+
+    if uploaded_file is None:
+        st.info(
+            "Upload a transaction CSV file to begin."
+        )
+
+        st.markdown(
+            """
+            ### Required CSV format
+
+            ```csv
+            date,merchant,amount,category
+            2026-06-05,Swiggy,520,food
+            2026-06-10,Amazon,2499,shopping
+            2026-07-02,Netflix,649,entertainment
+            ```
+            """
+        )
+
+        st.stop()
+
+    transaction_file_bytes = (
+        uploaded_file.getvalue()
+    )
+
+    source_name = uploaded_file.name
 
 
 # ---------------------------------------------------------
 # File-size validation
 # ---------------------------------------------------------
 
-file_size_mb = uploaded_file.size / (
-    1024 * 1024
+file_size_mb = (
+    len(transaction_file_bytes)
+    / (1024 * 1024)
 )
 
 if file_size_mb > MAX_FILE_SIZE_MB:
     st.error(
-        f"The uploaded file is {file_size_mb:.2f} MB. "
-        f"The maximum allowed size is "
+        f"The selected CSV is {file_size_mb:.2f} MB. "
+        f"The maximum permitted size is "
         f"{MAX_FILE_SIZE_MB} MB."
     )
     st.stop()
@@ -229,13 +359,11 @@ if file_size_mb > MAX_FILE_SIZE_MB:
 # ---------------------------------------------------------
 
 try:
-    uploaded_file_bytes = uploaded_file.getvalue()
-
     current_file_hash = hashlib.sha256(
-        uploaded_file_bytes
+        transaction_file_bytes
     ).hexdigest()
 
-    # Reset chat when the user uploads a different file.
+    # Reset chat when the transaction source changes.
     if (
         st.session_state.uploaded_file_hash
         != current_file_hash
@@ -247,7 +375,7 @@ try:
         reset_chat()
 
     dataframe = load_uploaded_csv(
-        uploaded_file_bytes
+        transaction_file_bytes
     )
 
 except (
@@ -262,7 +390,7 @@ except (
 
 except Exception as error:
     st.error(
-        f"Unable to process the uploaded CSV: {error}"
+        f"Unable to process the CSV: {error}"
     )
     st.stop()
 
@@ -271,34 +399,29 @@ except Exception as error:
 # Transaction-count validation
 # ---------------------------------------------------------
 
-if dataframe.empty:
-    st.error(
-        "The uploaded CSV does not contain any transactions."
-    )
-    st.stop()
-
 if len(dataframe) > MAX_TRANSACTIONS:
     st.error(
-        f"The uploaded statement contains "
+        f"The selected statement contains "
         f"{len(dataframe):,} transactions. "
         f"A maximum of {MAX_TRANSACTIONS:,} "
-        f"transactions is allowed."
+        f"transactions is permitted."
     )
     st.stop()
 
 
 st.success(
     f"Successfully loaded "
-    f"{len(dataframe):,} transactions."
+    f"{len(dataframe):,} transactions from "
+    f"**{source_name}**."
 )
 
 
 # ---------------------------------------------------------
-# Display uploaded data
+# Display transaction data
 # ---------------------------------------------------------
 
 with st.expander(
-    "View uploaded transactions",
+    "View transactions",
     expanded=False,
 ):
     display_dataframe = dataframe.copy()
@@ -327,8 +450,12 @@ average_transaction = float(
     dataframe["amount"].mean()
 )
 
+highest_transaction_row = dataframe.loc[
+    dataframe["amount"].idxmax()
+]
+
 highest_transaction = float(
-    dataframe["amount"].max()
+    highest_transaction_row["amount"]
 )
 
 overview_columns = st.columns(3)
@@ -348,9 +475,15 @@ overview_columns[2].metric(
     f"₹{highest_transaction:,.2f}",
 )
 
+st.caption(
+    "Highest transaction: "
+    f"{highest_transaction_row['merchant']} on "
+    f"{highest_transaction_row['date'].strftime('%d %B %Y')}."
+)
+
 
 # ---------------------------------------------------------
-# Verify server API-key configuration
+# Verify Mistral API-key configuration
 # ---------------------------------------------------------
 
 mistral_api_key = os.getenv(
@@ -360,15 +493,15 @@ mistral_api_key = os.getenv(
 
 if not mistral_api_key:
     st.error(
-        "The Mistral API key is not configured. "
-        "Add `MISTRAL_API_KEY` to your `.env` file "
-        "and restart the application."
+        "The Mistral API key is not configured on the server. "
+        "Add `MISTRAL_API_KEY` to your local `.env` file or "
+        "Streamlit Community Cloud secrets."
     )
     st.stop()
 
 
 # ---------------------------------------------------------
-# Create agent
+# Create the agent
 # ---------------------------------------------------------
 
 try:
@@ -391,18 +524,25 @@ st.divider()
 st.subheader("Ask CardCheck AI")
 
 with st.expander(
-    "Example questions",
-    expanded=False,
+    "Questions you can try",
+    expanded=True,
 ):
     st.write(
         "• Where did I spend the most money?"
     )
+
     st.write(
         "• Was I charged twice anywhere?"
     )
+
     st.write(
         "• What subscriptions am I paying for?"
     )
+
+    st.write(
+        "• Are there any unusually high transactions?"
+    )
+
     st.write(
         "• Review my complete credit-card statement."
     )
@@ -424,7 +564,7 @@ question = st.chat_input(
 
 
 # ---------------------------------------------------------
-# Question-length validation and agent invocation
+# Validate question and invoke agent
 # ---------------------------------------------------------
 
 if question:

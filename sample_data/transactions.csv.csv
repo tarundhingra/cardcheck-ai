@@ -1,0 +1,25 @@
+date,merchant,amount,category
+2026-06-02,Swiggy,540,food
+2026-06-03,Amazon India,3499,shopping
+2026-06-03,Amazon India,3499,shopping
+2026-06-04,Uber,285,travel
+2026-06-05,Netflix,649,entertainment
+2026-06-06,Blinkit,1180,groceries
+2026-06-08,Spotify,119,entertainment
+2026-06-10,Zomato,725,food
+2026-06-12,Electricity Bill,2150,utilities
+2026-06-14,Amazon Prime,299,entertainment
+2026-06-16,MakeMyTrip,14850,travel
+2026-06-18,DMart,2640,groceries
+2026-06-20,Swiggy,410,food
+2026-06-22,Late Fee,750,fees
+2026-06-24,Canva,499,entertainment
+2026-07-02,Swiggy,610,food
+2026-07-03,Amazon India,1899,shopping
+2026-07-05,Netflix,649,entertainment
+2026-07-07,Blinkit,975,groceries
+2026-07-08,Spotify,119,entertainment
+2026-07-10,Uber,340,travel
+2026-07-12,Zomato,830,food
+2026-07-14,Amazon Prime,299,entertainment
+2026-07-15,Canva,499,entertainment
