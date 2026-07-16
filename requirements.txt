@@ -1,0 +1,5 @@
+streamlit
+pandas
+python-dotenv
+langchain
+langchain-mistralai
