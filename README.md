@@ -18,8 +18,6 @@ Try the deployed application here:
 
 👉 **https://cardcheck-ai.streamlit.app/**
 
-> Replace `PASTE_YOUR_STREAMLIT_APP_URL_HERE` with your deployed Streamlit URL, for example: `https://your-app-name.streamlit.app`
-
 ## ✨ What the Project Can Do
 
 ### Spending Summary
